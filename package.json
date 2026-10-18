@@ -1,0 +1,24 @@
+{
+  "name": "movy-stremio",
+  "version": "1.2.0",
+  "private": true,
+  "description": "Stremio addon that reverse-engineers the movy.sx player (api.wecollege.net) into streams",
+  "type": "module",
+  "module": "index.ts",
+  "main": "index.ts",
+  "scripts": {
+    "start": "bun run index.ts",
+    "dev": "bun --watch index.ts",
+    "probe": "bun run tools/probe.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "bun test",
+    "test:watch": "bun test --watch"
+  },
+  "engines": {
+    "bun": ">=1.1.0"
+  },
+  "devDependencies": {
+    "@types/bun": "latest",
+    "typescript": "^7.0.2"
+  }
+}
