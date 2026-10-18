@@ -58,9 +58,11 @@ jobs:
           cache-to: type=gha,mode=max
           platforms: linux/amd64,linux/arm64
 
+      # Artifact attestation requires GitHub Team/Enterprise for private repos.
+      # Skip on private repos to avoid failure; can be enabled if org has access.
       - name: Generate artifact attestation
+        if: github.event_name != 'pull_request' && github.repository_visibility == 'public'
         uses: actions/attest-build-provenance@v2
-        if: github.event_name != 'pull_request'
         with:
           subject-name: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
           subject-digest: ${{ steps.build-and-push.outputs.digest }}
