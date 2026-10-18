@@ -80,6 +80,21 @@ bun run dev          # same as start, with --watch
 The HTTP server is `Bun.serve` (`index.ts`); the `src/` modules are runtime-neutral
 ESM so they can be imported from tests without booting the server.
 
+### Docker
+
+```bash
+docker build -t movy-stremio .
+docker run --rm -p 7000:7000 movy-stremio
+```
+
+Images are published to GitHub Container Registry on every push to `main`/`master`
+and on version tags (`v*`):
+
+```bash
+docker pull ghcr.io/letruxux/movy-stremio:latest
+docker pull ghcr.io/letruxux/movy-stremio:v1.2.0
+```
+
 Then install in Stremio:
 
 * Configurable (recommended): open <http://localhost:7000/configure>, pick your
@@ -89,13 +104,6 @@ Then install in Stremio:
 Local Stremio (desktop/mobile) can reach `http://localhost:7000`. For Stremio Web or
 another device, expose the port (e.g. `cloudflared tunnel --url http://localhost:7000`)
 and use the public URL.
-
-### Docker
-
-```bash
-docker build -t movy-stremio .
-docker run --rm -p 7000:7000 movy-stremio
-```
 
 ## Endpoints
 
