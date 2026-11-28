@@ -70,8 +70,9 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
+      # Attestations need a public repository.
       - name: Generate artifact attestation
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && github.event.repository.private == false
         uses: actions/attest-build-provenance@v4
         with:
           subject-name: ghcr.io/${{ env.IMAGE_NAME }}
