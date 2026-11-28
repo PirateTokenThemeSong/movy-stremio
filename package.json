@@ -2,7 +2,25 @@
   "name": "movy-stremio",
   "version": "1.2.0",
   "private": true,
-  "description": "Stremio addon that reverse-engineers the movy.sx player (api.wecollege.net) into streams",
+  "description": "Stremio addon that streams movies and series from movy.sx through the same backend the site's player uses",
+  "license": "MIT",
+  "author": "Pirate Token",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/PirateTokenThemeSong/movy-stremio.git"
+  },
+  "homepage": "https://github.com/PirateTokenThemeSong/movy-stremio#readme",
+  "bugs": {
+    "url": "https://github.com/PirateTokenThemeSong/movy-stremio/issues"
+  },
+  "keywords": [
+    "stremio",
+    "stremio-addon",
+    "movy",
+    "streams",
+    "bun",
+    "typescript"
+  ],
   "type": "module",
   "module": "index.ts",
   "main": "index.ts",
