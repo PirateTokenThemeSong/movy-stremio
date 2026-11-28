@@ -91,8 +91,8 @@ Images are published to GitHub Container Registry on every push to `main`/`maste
 and on version tags (`v*`):
 
 ```bash
-docker pull ghcr.io/letruxux/movy-stremio:latest
-docker pull ghcr.io/letruxux/movy-stremio:v1.2.0
+docker pull ghcr.io/piratetokenthemesong/movy-stremio:latest
+docker pull ghcr.io/piratetokenthemesong/movy-stremio:v1.2.0
 ```
 
 Then install in Stremio:
@@ -130,7 +130,8 @@ and use the public URL.
 | `MOVY_TIMEOUT_MS` | `15000` | Timeout for TMDB `/seed` requests |
 | `MOVY_STREAM_API` | `https://api.wecollege.net` | Stream backend |
 | `MOVY_TMDB_API` | `https://db.wecollege.net/3` | TMDB mirror used for id lookups |
-| `MOVY_REFERER` | `https://www.movy.sx/` | Referer sent to the CDNs |
+| `MOVY_REFERER` | `https://www.movy.sx/` | Referer sent to the API (Cloudflare 403s without it) and to the CDNs |
+| `MOVY_ORIGIN` | `https://www.movy.sx` | Origin sent to the API |
 | `MOVY_CONCURRENCY` | `14` | Providers queried in parallel |
 | `MOVY_SOURCES_TTL_MS` | `900000` | Sources cache TTL |
 | `MOVY_TMDB_TTL_MS` | `43200000` | Id/details cache TTL |

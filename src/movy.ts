@@ -17,6 +17,14 @@ const UA =
   Bun.env.MOVY_USER_AGENT ||
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 
+/**
+ * The API now sits behind a Cloudflare rule that rejects requests without a
+ * movy.sx Referer (HTTP 403 "Attention Required"). Send the same headers the
+ * web player sends so `/seed` and `/<provider>/sources` keep answering.
+ */
+export const MOVY_REFERER = Bun.env.MOVY_REFERER || "https://www.movy.sx/";
+export const MOVY_ORIGIN = Bun.env.MOVY_ORIGIN || "https://www.movy.sx";
+
 export type MediaType = "movie" | "tv";
 
 export interface Provider {
@@ -169,7 +177,14 @@ async function request(url: string, options: RequestOptions = {}): Promise<Respo
   try {
     return await fetch(url, {
       signal: controller.signal,
-      headers: { "User-Agent": UA, Accept: "*/*", ...options.headers },
+      headers: {
+        "User-Agent": UA,
+        Accept: "*/*",
+        "Accept-Language": "en-US,en;q=0.9",
+        Referer: MOVY_REFERER,
+        Origin: MOVY_ORIGIN,
+        ...options.headers,
+      },
     });
   } catch (error) {
     if (timedOut) throw new Error(`timed out after ${timeoutMs}ms`);
@@ -409,6 +424,13 @@ async function fetchSeedOnce(mediaId: number, logger: Logger): Promise<SeedOk> {
     timeout: 8000,
   });
   const text = await res.text();
+
+  if (!res.ok && /Attention Required|cf-error|cloudflare/i.test(text)) {
+    throw new SeedError(
+      `blocked by Cloudflare (HTTP ${res.status}); the API now wants a movy.sx Referer, see MOVY_REFERER`,
+      "seed_blocked",
+    );
+  }
 
   let json: SeedResponse;
   try {
