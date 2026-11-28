@@ -6,3 +6,7 @@ tools
 *.md
 Dockerfile
 .dockerignore
+docs
+brand
+LICENSE
+AGENTS.md

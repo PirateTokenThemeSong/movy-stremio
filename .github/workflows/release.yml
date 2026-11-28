@@ -1,0 +1,121 @@
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+  packages: write
+  attestations: write
+  id-token: write
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: Check the tag matches the code
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          pkg="$(jq -r .version package.json)"
+          addon="$(sed -n 's/.*export const VERSION = "\([^"]*\)".*/\1/p' src/addon.ts)"
+          echo "tag=$tag package.json=$pkg addon=$addon"
+          if [ "$tag" != "$pkg" ] || [ "$tag" != "$addon" ]; then
+            echo "::error::bump package.json and src/addon.ts (VERSION) before tagging"
+            exit 1
+          fi
+
+      - name: Test
+        run: |
+          bun install --frozen-lockfile
+          bun test
+          bun run typecheck
+
+  image:
+    needs: verify
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      # Docker references must be lowercase; the owner login is not.
+      - name: Compute image name
+        run: echo "IMAGE_NAME=${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Log in to the Container registry
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Extract metadata for Docker
+        id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ghcr.io/${{ env.IMAGE_NAME }}
+          tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=semver,pattern={{major}}
+            type=sha,format=short
+            type=raw,value=latest
+
+      - name: Build and push Docker image
+        id: push
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          platforms: linux/amd64,linux/arm64
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Generate artifact attestation
+        uses: actions/attest-build-provenance@v4
+        with:
+          subject-name: ghcr.io/${{ env.IMAGE_NAME }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true
+
+  release:
+    needs: image
+    runs-on: ubuntu-latest
+    steps:
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          tag="${GITHUB_REF_NAME}"
+          version="${tag#v}"
+          image="ghcr.io/piratetokenthemesong/movy-stremio"
+          notes="Container image: \`${image}:${version}\` — also tagged \`latest\`, built for \`linux/amd64\` and \`linux/arm64\`.
+
+          \`\`\`bash
+          docker pull ${image}:${version}
+          docker run -d --name movy-stremio -p 7000:7000 --restart unless-stopped ${image}:${version}
+          \`\`\`
+
+          See [getting started](https://github.com/${GITHUB_REPOSITORY}/blob/${tag}/docs/getting-started.md) for installing it in Stremio."
+
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "release $tag already exists, updating its notes"
+            gh release edit "$tag" --notes "$notes"
+            exit 0
+          fi
+
+          prerelease=()
+          case "$tag" in *-*) prerelease=(--prerelease) ;; esac
+          gh release create "$tag" --title "movy-stremio $tag" --generate-notes --notes "$notes" "${prerelease[@]}"
