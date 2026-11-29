@@ -26,7 +26,7 @@ player calls and decodes the response.
 
 ```bash
 bun install
-bun test                  # 20 tests
+bun test                  # 25 tests
 bun run typecheck         # tsc --noEmit, strict
 bun start                 # http://localhost:7000
 bun run probe movie tt38672588

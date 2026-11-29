@@ -30,14 +30,16 @@ streams ready streams=0 providersOk=0/18 failures={"blocked by Cloudflare (HTTP 
 ## The stream list is there but nothing plays
 
 Stremio needs the CDN `Referer` to fetch the playlist. The addon sets
-`behaviorHints.proxyHeaders.request.Referer` on every stream; players that ignore
-proxy headers (some external players, some Android TV builds) will get 403 from
-the CDN.
+`behaviorHints.proxyHeaders.request.Referer` on every stream, plus
+`behaviorHints.notWebReady: true` — the protocol requires that flag whenever
+proxy headers are used, and it is what makes Stremio route playback through its
+streaming server. Players that ignore proxy headers (some external players, some
+Android TV builds) will still get 403 from the CDN.
 
-- Use Stremio's own player (desktop, mobile, web) where possible.
-- In the log, `notWebReady: false` means Stremio is expected to proxy the
-  request; if playback still fails, the CDN is refusing the proxy too — retry
-  later or pick another provider.
+- Use Stremio's own player (desktop, mobile, web) or Nuvio where possible.
+- In the log, `proxyHeaders` next to `notWebReady: true` means the client is
+  expected to proxy the request; if playback still fails, the CDN is refusing the
+  proxy too — retry later or pick another provider.
 
 ## Only a few providers answer
 

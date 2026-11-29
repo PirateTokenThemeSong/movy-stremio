@@ -58,7 +58,15 @@ export interface StremioStream {
 
 export interface StreamResponse {
   streams: StremioStream[];
-  cacheMaxAge?: number;
+  /**
+   * Seconds the HTTP layer may cache this reply (0 = don't).
+   *
+   * Both clients read caching from the `Cache-Control` header: Stremio turns a
+   * handler's `cacheMaxAge` into that header itself, and Nuvio ignores
+   * `cacheMaxAge` in response bodies entirely. So the hint stays here, out of
+   * the JSON, and `index.ts` is the one that writes the header.
+   */
+  cacheSeconds?: number;
 }
 
 export interface StremioManifest {
@@ -167,6 +175,21 @@ export function parseId(type: string, id: string): ParsedId | null {
  * stream building
  * ------------------------------------------------------------------ */
 
+/**
+ * Clients parse stream and subtitle URLs strictly (Stremio deserialises them
+ * into `Url`, Nuvio drops what it cannot play). One malformed URL from a
+ * provider must not cost the rest of the list, so anything that is not an
+ * absolute http(s) URL is filtered out before it reaches a client.
+ */
+export function isHttpUrl(value: string): boolean {
+  try {
+    const { protocol } = new URL(value);
+    return protocol === "http:" || protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
 function qualityRank(label: string): number {
   const match = /(\d{3,4})p/i.exec(label);
   return match ? Number(match[1]) : 0;
@@ -181,7 +204,7 @@ export function subtitleEntries(
   for (const sub of subtitles ?? []) {
     if (!sub) continue;
     const url = String(sub.url ?? "").trim();
-    if (!url || seen.has(url)) continue;
+    if (!url || !isHttpUrl(url) || seen.has(url)) continue;
     seen.add(url);
 
     // The player stores a display name in `language` ("English - English SDH")
@@ -208,7 +231,11 @@ function makeStream(
     title: `${quality}${adaptive ? " · adaptive" : ""}`,
     url,
     behaviorHints: {
-      notWebReady: false,
+      // The Stremio protocol requires notWebReady: true whenever proxyHeaders
+      // are used; without it Stremio Web plays the URL directly and ignores the
+      // Referer, which the movy CDNs answer with 403. Nuvio derives the same
+      // flag from the presence of proxyHeaders.
+      notWebReady: true,
       proxyHeaders: {
         request: {
           Referer: CDN_REFERER,
@@ -232,13 +259,18 @@ export function playlistStreams(
       quality: String(source.quality ?? "Stream").trim() || "Stream",
       url: String(source.url).trim(),
     }))
+    .filter((entry) => isHttpUrl(entry.url))
     .sort((a, b) => qualityRank(b.quality) - qualityRank(a.quality));
 
   for (const entry of entries) {
     streams.push(makeStream(provider, { ...entry, subtitles }));
   }
 
-  if (result.playlist && !entries.some((entry) => entry.url === result.playlist)) {
+  if (
+    result.playlist &&
+    isHttpUrl(result.playlist) &&
+    !entries.some((entry) => entry.url === result.playlist)
+  ) {
     streams.push(
       makeStream(provider, {
         quality: entries[0]?.quality ?? "Auto",
@@ -452,7 +484,9 @@ async function resolveStreams(
     logger.info("streams ready", { ...summary, failures });
   }
 
-  return { streams, cacheMaxAge: 300 };
+  // Empty lists are not worth caching: a provider that missed the budget keeps
+  // scraping in the background and the retry should see the new rows.
+  return { streams, cacheSeconds: streams.length > 0 ? 300 : 0 };
 }
 
 export { PROVIDERS };

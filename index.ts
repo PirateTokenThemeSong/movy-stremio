@@ -12,7 +12,7 @@
  * Logging: MOVY_LOG=debug|info|warn|error (default info)
  */
 
-import { buildManifest, getStreams, REQUEST_BUDGET_MS, VERSION, type AddonConfig } from './src/addon.ts';
+import { buildManifest, getStreams, REQUEST_BUDGET_MS, VERSION, type AddonConfig, type StreamResponse } from './src/addon.ts';
 import { createLogger, isLevelEnabled, timer, type Logger } from './src/logger.ts';
 import { PROVIDERS, STREAM_API, TMDB_API } from './src/movy.ts';
 
@@ -51,6 +51,15 @@ function html(status: number, body: string): Response {
       'Cache-Control': 'no-store',
     },
   });
+}
+
+/**
+ * Stream replies: `{ streams }` and nothing else. The cache hint rides on the
+ * `Cache-Control` header (Stremio derives it from `cacheMaxAge`, Nuvio only
+ * reads the header), so it never appears in the JSON body.
+ */
+function streamResponse(out: StreamResponse): Response {
+  return json(200, { streams: out.streams }, out.cacheSeconds ?? 0);
 }
 
 /* ------------------------------------------------------------------ *
@@ -196,7 +205,7 @@ async function route(req: Request, baseUrl: string, logger: Logger): Promise<Res
   // /stream/:type/:id.json
   if (seg.length === 3 && seg[0] === 'stream' && seg[2]!.endsWith('.json')) {
     const out = await getStreams(seg[1]!, seg[2]!.slice(0, -'.json'.length), {}, logger, req.signal);
-    return json(200, out);
+    return streamResponse(out);
   }
 
   // /:config/manifest.json
@@ -210,7 +219,7 @@ async function route(req: Request, baseUrl: string, logger: Logger): Promise<Res
   if (seg.length === 4 && seg[1] === 'stream' && seg[3]!.endsWith('.json')) {
     const config = decodeConfig(seg[0]!);
     const out = await getStreams(seg[2]!, seg[3]!.slice(0, -'.json'.length), config, logger, req.signal);
-    return json(200, out);
+    return streamResponse(out);
   }
 
   if (seg.length === 2 && seg[1] === 'configure') return html(200, configurePage(baseUrl));
@@ -225,6 +234,13 @@ async function route(req: Request, baseUrl: string, logger: Logger): Promise<Res
 const server = Bun.serve({
   port: PORT,
   hostname: HOST,
+  // Bun closes a request after 10s by default and the client sees an empty
+  // reply, which both Stremio and Nuvio count as the addon failing. A request
+  // can legitimately run for a cold TMDB lookup plus MOVY_REQUEST_BUDGET_MS, so
+  // the socket lives longer than that and the addon's own budget decides when to
+  // answer. The budget stops waiting, it never aborts, so late providers still
+  // warm the cache.
+  idleTimeout: 120,
 
   async fetch(req: Request): Promise<Response> {
     const started = timer();

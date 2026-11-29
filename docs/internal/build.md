@@ -25,7 +25,7 @@ PORT=7100 MOVY_LOG=debug bun start
 `test`, `typecheck` and `probe` are the three scripts worth knowing:
 
 ```bash
-bun test                  # 20 tests
+bun test                  # 25 tests
 bun run typecheck         # tsc --noEmit, strict, covers src/ tools/ tests/
 bun run probe movie tt38672588
 ```
@@ -39,8 +39,9 @@ bun run probe movie tt38672588
   `mvm1` magic check. The fixtures pin the exact keystream, so a refactor of
   `src/crypto.ts` cannot quietly "still work".
 - `tests/addon.test.ts` — id parsing, manifest shape, provider selection order,
-  quality ordering, subtitle mapping and the CDN `Referer` in
-  `behaviorHints.proxyHeaders`.
+  quality ordering, subtitle mapping, the CDN `Referer` and `notWebReady` in
+  `behaviorHints`, and the URL filtering that keeps one malformed provider URL
+  from failing a whole reply.
 
 The fixtures are expired captures: the seeds have a 30 s TTL upstream, so
 nothing in them is a working credential. Do not add fresh ones with anything

@@ -46,6 +46,11 @@ Open **<http://localhost:7000/configure>**, untick the providers you never use,
 then press **Install in Stremio**. The page builds a manifest URL and hands it to
 the `stremio://` protocol handler.
 
+The same manifest URL works in [Nuvio](https://nuvio.tv): **Settings → Content &
+Discovery → Addons → Add from URL** (or **Account → Addons** on nuvio.tv). Both
+clients speak the same addon protocol, and the addon answers with the fields they
+both parse.
+
 Manual install: in Stremio go to **Addons → Install from URL** and paste one of
 
 - `http://localhost:7000/manifest.json` — all providers, nothing to configure;

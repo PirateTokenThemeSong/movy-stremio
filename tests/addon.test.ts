@@ -1,10 +1,11 @@
 /**
  * Tests for the pure parts of the addon: id parsing, manifest shape and the
- * stream objects handed to Stremio (quality ordering, subtitle mapping and the
- * CDN Referer that every movy host requires).
+ * stream objects handed to Stremio and Nuvio (quality ordering, subtitle
+ * mapping, the CDN Referer that every movy host requires and the URL filtering
+ * that keeps a malformed provider URL from failing a whole reply).
  */
 import { describe, expect, test } from 'bun:test';
-import { CDN_REFERER, buildManifest, parseId, playlistStreams, subtitleEntries } from '../src/addon.ts';
+import { CDN_REFERER, buildManifest, isHttpUrl, parseId, playlistStreams, subtitleEntries } from '../src/addon.ts';
 import { PROVIDERS, resolveProviders, type ProviderSources } from '../src/movy.ts';
 
 describe('parseId', () => {
@@ -44,6 +45,26 @@ describe('buildManifest', () => {
     expect(buildManifest({ providers: ['Miami', 'Paris'] }).description).toContain('(2 providers)');
     expect(buildManifest(null).description).toContain(`(${PROVIDERS.length} providers)`);
   });
+
+  test('carries only the manifest fields Stremio and Nuvio both read', () => {
+    const manifest = buildManifest(null);
+    expect(Object.keys(manifest).sort()).toEqual([
+      'background',
+      'behaviorHints',
+      'catalogs',
+      'description',
+      'id',
+      'idPrefixes',
+      'logo',
+      'name',
+      'resources',
+      'types',
+      'version',
+    ]);
+    // Stremio requires catalogs even for a stream-only addon; Nuvio requires it too.
+    expect(manifest.catalogs).toEqual([]);
+    expect(manifest.behaviorHints.configurable).toBe(true);
+  });
 });
 
 describe('resolveProviders', () => {
@@ -76,6 +97,28 @@ describe('subtitleEntries', () => {
       { id: 'https://b/sub.srt', url: 'https://b/sub.srt', lang: 'it' },
     ]);
   });
+
+  test('drops urls no client can parse or play', () => {
+    const entries = subtitleEntries([
+      { url: '/relative/sub.vtt', lang: 'en' },
+      { url: 'not a url', lang: 'en' },
+      { url: 'ftp://host/sub.vtt', lang: 'en' },
+      { url: 'https://cdn/ok.vtt', lang: 'en' },
+    ]);
+
+    expect(entries.map((entry) => entry.url)).toEqual(['https://cdn/ok.vtt']);
+  });
+});
+
+describe('isHttpUrl', () => {
+  test('accepts absolute http(s) urls only', () => {
+    expect(isHttpUrl('https://cdn/1080.m3u8')).toBe(true);
+    expect(isHttpUrl('http://cdn/1080.m3u8')).toBe(true);
+    expect(isHttpUrl('//cdn/1080.m3u8')).toBe(false);
+    expect(isHttpUrl('/1080.m3u8')).toBe(false);
+    expect(isHttpUrl('magnet:?xt=urn:btih:abc')).toBe(false);
+    expect(isHttpUrl('')).toBe(false);
+  });
 });
 
 describe('playlistStreams', () => {
@@ -106,8 +149,27 @@ describe('playlistStreams', () => {
   test('always carries the Referer the movy CDNs demand', () => {
     for (const stream of playlistStreams(result, [])) {
       expect(stream.behaviorHints?.proxyHeaders?.request?.Referer).toBe(CDN_REFERER);
-      expect(stream.behaviorHints?.notWebReady).toBe(false);
+      // Stremio requires notWebReady: true whenever proxyHeaders are used,
+      // otherwise Stremio Web ignores the Referer and the CDN answers 403.
+      expect(stream.behaviorHints?.notWebReady).toBe(true);
     }
+  });
+
+  test('drops sources a client would reject instead of the whole reply', () => {
+    const streams = playlistStreams(
+      {
+        ...result,
+        sources: [
+          { quality: '1080p', url: 'https://cdn/1080.m3u8' },
+          { quality: '720p', url: '/relative.m3u8' },
+          { quality: '480p', url: 'not a url' },
+        ],
+        playlist: '//cdn/master.m3u8',
+      },
+      [],
+    );
+
+    expect(streams.map((stream) => stream.url)).toEqual(['https://cdn/1080.m3u8']);
   });
 
   test('labels every stream with the provider', () => {
@@ -116,6 +178,13 @@ describe('playlistStreams', () => {
       expect(stream.name).toContain('Miami');
       expect(stream.title).toBeTruthy();
     }
+  });
+
+  test('emits only stream fields both clients type', () => {
+    const [stream] = playlistStreams(result, subtitleEntries(result.subtitles));
+    expect(Object.keys(stream!).sort()).toEqual(['behaviorHints', 'name', 'subtitles', 'title', 'url']);
+    expect(Object.keys(stream!.behaviorHints!).sort()).toEqual(['notWebReady', 'proxyHeaders']);
+    expect(Object.keys(stream!.subtitles![0]!).sort()).toEqual(['id', 'lang', 'url']);
   });
 
   test('does not duplicate the playlist when it is already a source', () => {

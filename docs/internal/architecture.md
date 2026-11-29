@@ -38,13 +38,53 @@ The `src/` modules are runtime-neutral ESM: tests import them without booting
 5. **Answer inside the budget** — the sweep is raced against
    `MOVY_REQUEST_BUDGET_MS`. Whatever finished is mapped to streams and returned;
    the rest keeps running, logs its result and warms the cache.
-6. **Map to Stremio** (`makeStream`) — `name` is `📕 Movy · <City>`, `title` is
+6. **Map to the response** (`makeStream`) — `name` is `📕 Movy · <City>`, `title` is
    the quality, CDN `Referer` goes in `behaviorHints.proxyHeaders.request`, and
    the provider's `master.m3u8` is appended as an adaptive row when it is not
    already in the list. Qualities sort 2160p → 480p → unknown.
 
 A client disconnect (`req.signal`) aborts the sweep: no point scraping for a
 request nobody is waiting for.
+
+## Protocol surface (Stremio and Nuvio)
+
+Stremio and Nuvio share the same manifest/resource protocol, but they read
+responses differently, so the wire format is kept to the intersection of the two
+documents ([Nuvio](https://nuvio.tv/docs/addon-protocol),
+[Stremio](https://github.com/Stremio/stremio-addon-sdk/blob/master/docs/protocol.md))
+and to the fields each client actually parses. A strict client must never have to
+skip something it cannot type:
+
+- **Manifest** — only fields both sides know: `id`, `version`, `name`,
+  `description`, `logo`, `background`, `types`, `idPrefixes`, `resources`,
+  `catalogs: []`, `behaviorHints.configurable`. Stremio requires `catalogs` even
+  for a stream-only addon; Nuvio requires `types`, `resources` and `catalogs`.
+  `resources` stays a plain string (`["stream"]`) so both clients apply the
+  manifest `types` and `idPrefixes` to it.
+- **Stream body** — `{ "streams": [...] }` and nothing else. `cacheMaxAge` is
+  not a wire field: Stremio's SDK turns a handler's `cacheMaxAge` into a
+  `Cache-Control` header, and Nuvio ignores it in bodies and reads the header.
+  So `getStreams` returns a `cacheSeconds` hint and `index.ts` writes
+  `Cache-Control: public, max-age=…` (empty lists are `no-store`).
+- **Stream objects** — `name`, `title`, `url`, `behaviorHints`, `subtitles`, all
+  of which both clients parse (`title` is the current name; Stremio aliases it to
+  `description`, Nuvio falls back to it).
+- **`behaviorHints.notWebReady: true`** ships with every `proxyHeaders` — the
+  Stremio protocol requires the flag when proxy headers are used, and without it
+  Stremio Web plays the URL itself, drops the `Referer`, and the CDN answers 403.
+  Nuvio derives the same flag from the presence of `proxyHeaders`.
+- **URLs are filtered** (`isHttpUrl`) for both streams and subtitles. Stremio
+  deserialises them into `Url`, so one relative or mangled provider URL would
+  otherwise fail the whole reply; Nuvio drops unplayable items individually.
+- **Paths are decoded** (`decodeURIComponent` per segment). Nuvio sends episode
+  ids percent-encoded (`tt…%3A1%3A2`), Stremio sends them raw; both split on `:`.
+- **Subtitles** stay `{ id, url, lang }`. `lang` carries Movy's display name
+  (`"English - English SDH"`): Stremio shows the text when it is not an ISO
+  639-2 code, Nuvio normalises language names to codes itself. Nuvio's docs also
+  document an optional `label`, which this addon does not need.
+- **CORS and errors** — `Access-Control-Allow-Origin: *` on every response
+  (required by Nuvio), JSON `{ "streams": [] }` with a 200 for "nothing found"
+  (Nuvio treats non-2xx and empty bodies as failures).
 
 ## What was reversed
 
@@ -147,6 +187,12 @@ Per-provider (`MOVY_PROVIDER_TIMEOUT_MS`, 5 s) and per-request
 
 That is the whole reason the addon does not simply `Promise.all` everything: a
 single dead scraper would blow Stremio's own timeout and lose the good rows too.
+
+`Bun.serve` runs with `idleTimeout: 120` for the same reason. Its 10 s default
+closed the connection before a cold TMDB lookup plus the budget could answer, and
+the client saw an empty reply instead of `{"streams":[…]}` — a failure in both
+Stremio and Nuvio. The socket now outlives the budget; answering is still the
+budget's call.
 
 ## Logging
 
